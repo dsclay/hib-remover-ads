@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -87,6 +88,7 @@ fun MenuSheet(
     onFind: () -> Unit,
     desktop: Boolean,
     onToggleDesktop: () -> Unit,
+    onSummarise: () -> Unit,
 ) {
     val context = LocalContext.current
     BackHandler(onBack = onDismiss)
@@ -163,7 +165,8 @@ fun MenuSheet(
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Cell(Icons.Default.Phone, if (desktop) "Mobile site" else "Desktop site", Modifier.weight(1f), active = desktop, enabled = hasActivePage, onClick = act(onToggleDesktop))
-                    Spacer(Modifier.weight(4f))
+                    Cell(Icons.Default.Menu, "Summarise", Modifier.weight(1f), enabled = hasActivePage, onClick = act(onSummarise))
+                    Spacer(Modifier.weight(3f))
                 }
 
                 Spacer(Modifier.height(12.dp))

@@ -1,5 +1,6 @@
 package com.dex.adfree
 
+import com.dex.adfree.ai.Summarizer
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Intent
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var scripts: WebScripts
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var documentStartScripts = false
+    private val summarizer by lazy { Summarizer(applicationContext) }
     private var mobileUa = ""
     private var desktopUa = ""
     private var privateSupported = false
@@ -129,6 +131,8 @@ class MainActivity : ComponentActivity() {
                     onClearData = { clearData() },
                     onFindVideos = { findVideos() },
                     onToggleDesktop = { toggleDesktop() },
+                    onSummarise = { summarisePage() },
+                    summarizer = summarizer,
                     onShowBlocked = { showBlocked() },
                     onResetBlocked = { resetBlocked() },
                     onPickMedia = { pickMedia(it) },
@@ -506,6 +510,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Reads the visible text of the page and hands it to the on-device summariser. */
+    private fun summarisePage() {
+        val tab = state.current ?: return
+        tab.webView.evaluateJavascript(PAGE_TEXT_JS) { raw ->
+            val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+            summarizer.start(tab.title, text)
+        }
+    }
+
     private fun applyDesktop(wv: WebView, on: Boolean) {
         wv.settings.apply {
             userAgentString = if (on) desktopUa else mobileUa
@@ -600,6 +613,10 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PRIVATE_PREFIX = "private_"
         val REPLAY_HEADERS = setOf("referer", "origin", "user-agent", "accept-language")
+        const val PAGE_TEXT_JS =
+            "(function(){function t(e){return((e&&e.innerText)||'').replace(/\\s+/g,' ').trim()}" +
+                "var a=t(document.querySelector('article,[role=main],main'));" +
+                "if(a.length<400)a=t(document.body);return a.slice(0,7000)})()"
         const val FIND_MEDIA_JS =
             "(function(){var o=[];document.querySelectorAll('video,video source,audio,audio source').forEach(function(e){" +
                 "var s=e.currentSrc||e.src;if(s&&/^https?:/.test(s))o.push(s)});return JSON.stringify(o)})()"
