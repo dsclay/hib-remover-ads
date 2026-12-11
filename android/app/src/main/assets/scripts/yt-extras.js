@@ -122,9 +122,9 @@
     }
     return box;
   }
+  // Sticky behaviour: stay where the player normally is, but never scroll above the top of the screen.
   function pinTop() {
-    var bar = document.querySelector('ytm-mobile-topbar-renderer');
-    return bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0;
+    return pin && pin.hold ? Math.max(0, Math.round(pin.hold.getBoundingClientRect().top)) : 0;
   }
   function unpinPlayer() {
     if (!pin) return;
