@@ -101,9 +101,11 @@
   // Keeps the video in place while the playlist ("Up next") panel is scrolled.
   var pin = null, pinBroken = false;
   function fullscreenNow() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
-  function playlistOpen() {
+  // keep=true: the list only has to still be laid out (YouTube drops far-away rows from view, so don't require them on screen).
+  function playlistOpen(keep) {
     var els = document.querySelectorAll('ytm-playlist-panel-video-renderer');
-    for (var i = 0; i < els.length && i < 8; i++) {
+    for (var i = 0; i < els.length; i++) {
+      if (keep) { if (els[i].getClientRects().length) return true; continue; }
       var r = els[i].getBoundingClientRect();
       if (r.height > 40 && r.bottom > 0 && r.top < window.innerHeight) return true;
     }
@@ -131,12 +133,14 @@
     try {
       if (pin.hold && pin.hold.parentNode) pin.hold.parentNode.removeChild(pin.hold);
       if (pin.saved === null) pin.box.removeAttribute('style'); else pin.box.setAttribute('style', pin.saved);
+      if (pin.mp && pin.mp !== pin.box) { if (pin.mpSaved === null) pin.mp.removeAttribute('style'); else pin.mp.setAttribute('style', pin.mpSaved); }
+      if (pin.big) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
     } catch (e) {}
     pin = null;
   }
   function pinPlayer() {
     if (pinBroken) return;
-    var want = location.pathname === '/watch' && !fullscreenNow() && playlistOpen();
+    var want = location.pathname === '/watch' && !fullscreenNow() && playlistOpen(!!pin);
     if (pin && (!document.contains(pin.box) || !want)) unpinPlayer();
     if (!want) return;
     if (!pin) {
@@ -145,9 +149,17 @@
       var r = box.getBoundingClientRect();
       if (r.height < 100 || r.width < 200) return;
       var hold = document.createElement('div');
-      hold.style.cssText = 'width:100%;height:' + Math.round(r.height) + 'px;flex:none';
-      pin = { box: box, hold: hold, saved: box.getAttribute('style'), h: r.height };
+      // Full-width 16:9 player (like the YouTube app), only while the playlist is open.
+      var tgt = Math.round(r.width * 9 / 16), big = tgt > r.height + 8, ph = big ? tgt : Math.round(r.height);
+      var mp = document.getElementById('movie_player');
+      hold.style.cssText = 'width:100%;height:' + ph + 'px;flex:none';
+      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: big };
       box.parentNode.insertBefore(hold, box);
+      if (big) {
+        box.style.setProperty('height', ph + 'px', 'important');
+        if (mp) { mp.style.setProperty('height', ph + 'px', 'important'); mp.style.setProperty('width', Math.round(r.width) + 'px', 'important'); }
+        setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
+      }
       box.style.setProperty('position', 'fixed', 'important');
       box.style.setProperty('left', '0', 'important');
       box.style.setProperty('width', Math.round(r.width) + 'px', 'important');

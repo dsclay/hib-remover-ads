@@ -1,6 +1,5 @@
 package com.dex.adfree
 
-import com.dex.adfree.ai.Summarizer
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.background
@@ -126,8 +125,6 @@ fun BrowserScreen(
     onClearData: () -> Unit,
     onFindVideos: () -> Unit,
     onToggleDesktop: () -> Unit,
-    onSummarise: () -> Unit,
-    summarizer: Summarizer,
     onShowBlocked: () -> Unit,
     onResetBlocked: () -> Unit,
     onPickMedia: (MediaChoice) -> Unit,
@@ -422,7 +419,6 @@ fun BrowserScreen(
                     onFind = { finding = true },
                     desktop = tab?.desktop == true,
                     onToggleDesktop = onToggleDesktop,
-                    onSummarise = onSummarise,
                 )
             }
 
@@ -495,60 +491,6 @@ fun BrowserScreen(
                     },
                     confirmButton = { TextButton(onClick = { state.blockedReport = null }) { Text("Close", color = Amber) } },
                     dismissButton = { TextButton(onClick = onResetBlocked) { Text("Reset", color = Amber) } },
-                )
-            }
-
-            if (summarizer.open) {
-                AlertDialog(
-                    containerColor = GlassDialog,
-                    shape = RoundedCornerShape(28.dp),
-                    onDismissRequest = { summarizer.close() },
-                    title = { Text("Summary") },
-                    text = {
-                        when (summarizer.phase) {
-                            Summarizer.Phase.NEED_MODEL -> Text(
-                                "Summarise runs a small AI model on your phone, so nothing is sent anywhere. " +
-                                    "It needs a one-time download of about ${Summarizer.MODEL_MB} MB (Wi-Fi recommended).",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Summarizer.Phase.DOWNLOADING -> Column {
-                                Text("Downloading the model… ${summarizer.downloadedMb} of ${Summarizer.MODEL_MB} MB", style = MaterialTheme.typography.bodyMedium)
-                                Spacer(Modifier.height(12.dp))
-                                LinearProgressIndicator(progress = { summarizer.progress }, color = Amber, modifier = Modifier.fillMaxWidth())
-                            }
-                            Summarizer.Phase.LOADING -> Text("Starting the model…", style = MaterialTheme.typography.bodyMedium)
-                            Summarizer.Phase.WORKING, Summarizer.Phase.DONE -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                                Text(
-                                    summarizer.text.trim().ifEmpty { "Reading the page…" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                                if (summarizer.phase == Summarizer.Phase.DONE) {
-                                    Text(
-                                        "Made by a small AI on your phone; it can make mistakes.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurface.copy(alpha = 0.55f),
-                                        modifier = Modifier.padding(top = 10.dp),
-                                    )
-                                }
-                            }
-                            Summarizer.Phase.ERROR -> Text(summarizer.message, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    },
-                    confirmButton = {
-                        when (summarizer.phase) {
-                            Summarizer.Phase.NEED_MODEL -> TextButton(onClick = { summarizer.download() }) { Text("Download", color = Amber) }
-                            Summarizer.Phase.DOWNLOADING, Summarizer.Phase.LOADING, Summarizer.Phase.WORKING ->
-                                TextButton(onClick = { summarizer.stop() }) { Text("Stop", color = Amber) }
-                            else -> TextButton(onClick = { summarizer.close() }) { Text("Close", color = Amber) }
-                        }
-                    },
-                    dismissButton = {
-                        if (summarizer.phase == Summarizer.Phase.NEED_MODEL) {
-                            TextButton(onClick = { summarizer.close() }) { Text("Cancel") }
-                        } else if (summarizer.hasModel && (summarizer.phase == Summarizer.Phase.DONE || summarizer.phase == Summarizer.Phase.ERROR)) {
-                            TextButton(onClick = { summarizer.deleteModel() }) { Text("Remove model") }
-                        }
-                    },
                 )
             }
 
