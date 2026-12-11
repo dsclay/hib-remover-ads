@@ -97,6 +97,78 @@
       }
     } catch (e) {}
   }
+
+  // Keeps the video in place while the playlist ("Up next") panel is scrolled.
+  var pin = null, pinBroken = false;
+  function fullscreenNow() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function playlistOpen() {
+    var els = document.querySelectorAll('ytm-playlist-panel-video-renderer');
+    for (var i = 0; i < els.length && i < 8; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.height > 40 && r.bottom > 0 && r.top < window.innerHeight) return true;
+    }
+    return false;
+  }
+  function playerBox() {
+    var mp = document.getElementById('movie_player');
+    if (!mp) return null;
+    var h = mp.getBoundingClientRect().height, box = mp;
+    for (var i = 0; i < 4; i++) {
+      var par = box.parentElement;
+      if (!par || par === document.body || /^ytm-watch/i.test(par.tagName)) break;
+      var pr = par.getBoundingClientRect();
+      if (pr.height > h + 6 || pr.width > window.innerWidth + 2) break;
+      box = par;
+    }
+    return box;
+  }
+  function pinTop() {
+    var bar = document.querySelector('ytm-mobile-topbar-renderer');
+    return bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0;
+  }
+  function unpinPlayer() {
+    if (!pin) return;
+    try {
+      if (pin.hold && pin.hold.parentNode) pin.hold.parentNode.removeChild(pin.hold);
+      if (pin.saved === null) pin.box.removeAttribute('style'); else pin.box.setAttribute('style', pin.saved);
+    } catch (e) {}
+    pin = null;
+  }
+  function pinPlayer() {
+    if (pinBroken) return;
+    var want = location.pathname === '/watch' && !fullscreenNow() && playlistOpen();
+    if (pin && (!document.contains(pin.box) || !want)) unpinPlayer();
+    if (!want) return;
+    if (!pin) {
+      var box = playerBox();
+      if (!box || !box.parentNode) return;
+      var r = box.getBoundingClientRect();
+      if (r.height < 100 || r.width < 200) return;
+      var hold = document.createElement('div');
+      hold.style.cssText = 'width:100%;height:' + Math.round(r.height) + 'px;flex:none';
+      pin = { box: box, hold: hold, saved: box.getAttribute('style'), h: r.height };
+      box.parentNode.insertBefore(hold, box);
+      box.style.setProperty('position', 'fixed', 'important');
+      box.style.setProperty('left', '0', 'important');
+      box.style.setProperty('width', Math.round(r.width) + 'px', 'important');
+      box.style.setProperty('z-index', '2147483000', 'important');
+      box.style.setProperty('background', '#000', 'important');
+    }
+    pin.box.style.setProperty('top', pinTop() + 'px', 'important');
+    // Safety: if the player collapsed or left the screen, undo everything and stop trying on this page.
+    var b = pin.box.getBoundingClientRect();
+    if (b.height < 100 || b.bottom < 0 || b.top > window.innerHeight) { unpinPlayer(); pinBroken = true; }
+  }
+  var pinQueued = false;
+  window.addEventListener('scroll', function () {
+    if (!pin || pinQueued) return;
+    pinQueued = true;
+    requestAnimationFrame(function () { pinQueued = false; if (pin) pin.box.style.setProperty('top', pinTop() + 'px', 'important'); });
+  }, { passive: true, capture: true });
+  document.addEventListener('fullscreenchange', unpinPlayer);
+  document.addEventListener('webkitfullscreenchange', unpinPlayer);
+  window.addEventListener('yt-navigate-start', function () { unpinPlayer(); pinBroken = false; });
+
   function tick() {
     var id = currentId();
     if (id !== videoId) { videoId = id; qTries = 0; loadSegments(id); }
@@ -107,6 +179,7 @@
     var v = document.querySelector('video');
     ensurePill();
     hideSummarise();
+    try { pinPlayer(); } catch (e) {}
     if (!v) return;
     hook(v);
     if (cfg.speed) applySpeed(v);
