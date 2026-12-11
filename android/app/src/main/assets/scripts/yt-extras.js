@@ -128,42 +128,11 @@
   function pinTop() {
     return pin && pin.hold ? Math.max(0, Math.round(pin.hold.getBoundingClientRect().top)) : 0;
   }
-  // Full-width 16:9 player (like the YouTube app). Only once the video is really playing, so YouTube's start-up is never touched.
-  function growPlayer() {
-    if (!pin || pin.big) return;
-    var v = pin.box.querySelector('video');
-    if (!v || v.readyState < 3 || v.currentTime < 0.5) return;
-    var r = pin.box.getBoundingClientRect(), tgt = Math.round(r.width * 9 / 16);
-    if (tgt <= r.height + 8) return;
-    pin.big = true; pin.w = Math.round(r.width); pin.ph = tgt;
-    pin.hold.style.height = tgt + 'px';
-    pin.box.style.setProperty('height', tgt + 'px', 'important');
-    if (pin.mp) { pin.mp.style.setProperty('height', tgt + 'px', 'important'); pin.mp.style.setProperty('width', pin.w + 'px', 'important'); }
-    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
-  }
-  // YouTube sizes the <video> itself, so while the player is enlarged the video layers must be forced to fill it.
-  function fillVideo() {
-    if (!pin || !pin.big) return;
-    var els = pin.box.querySelectorAll('video, .html5-video-container');
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i], known = false;
-      for (var k = 0; k < pin.extras.length; k++) if (pin.extras[k].el === el) known = true;
-      if (!known) pin.extras.push({ el: el, saved: el.getAttribute('style') });
-      el.style.setProperty('width', pin.w + 'px', 'important');
-      el.style.setProperty('height', pin.ph + 'px', 'important');
-      el.style.setProperty('left', '0', 'important');
-      el.style.setProperty('top', '0', 'important');
-      if (el.tagName === 'VIDEO') el.style.setProperty('object-fit', 'contain', 'important');
-    }
-  }
   function unpinPlayer() {
     if (!pin) return;
     try {
       if (pin.hold && pin.hold.parentNode) pin.hold.parentNode.removeChild(pin.hold);
       if (pin.saved === null) pin.box.removeAttribute('style'); else pin.box.setAttribute('style', pin.saved);
-      if (pin.mp && pin.mp !== pin.box) { if (pin.mpSaved === null) pin.mp.removeAttribute('style'); else pin.mp.setAttribute('style', pin.mpSaved); }
-      for (var i = 0; i < pin.extras.length; i++) { var x = pin.extras[i]; if (x.saved === null) x.el.removeAttribute('style'); else x.el.setAttribute('style', x.saved); }
-      if (pin.big) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
     } catch (e) {}
     pin = null;
   }
@@ -178,9 +147,8 @@
       var r = box.getBoundingClientRect();
       if (r.height < 100 || r.width < 200) return;
       var hold = document.createElement('div');
-      var mp = document.getElementById('movie_player');
       hold.style.cssText = 'width:100%;height:' + Math.round(r.height) + 'px;flex:none';
-      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: false, extras: [], w: Math.round(r.width), ph: Math.round(r.height) };
+      pin = { box: box, hold: hold, saved: box.getAttribute('style') };
       box.parentNode.insertBefore(hold, box);
       box.style.setProperty('position', 'fixed', 'important');
       box.style.setProperty('left', '0', 'important');
@@ -189,8 +157,6 @@
       box.style.setProperty('background', '#000', 'important');
     }
     pin.box.style.setProperty('top', pinTop() + 'px', 'important');
-    growPlayer();
-    fillVideo();
     // Safety: if the player collapsed or left the screen, undo everything and stop trying on this page.
     var b = pin.box.getBoundingClientRect();
     if (b.height < 100 || b.bottom < 0 || b.top > window.innerHeight) { unpinPlayer(); pinBroken = true; }
