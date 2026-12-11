@@ -128,12 +128,28 @@
   function pinTop() {
     return pin && pin.hold ? Math.max(0, Math.round(pin.hold.getBoundingClientRect().top)) : 0;
   }
+  // YouTube sizes the <video> itself, so while the player is enlarged the video layers must be forced to fill it.
+  function fillVideo() {
+    if (!pin || !pin.big) return;
+    var els = pin.box.querySelectorAll('video, .html5-video-container');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], known = false;
+      for (var k = 0; k < pin.extras.length; k++) if (pin.extras[k].el === el) known = true;
+      if (!known) pin.extras.push({ el: el, saved: el.getAttribute('style') });
+      el.style.setProperty('width', pin.w + 'px', 'important');
+      el.style.setProperty('height', pin.ph + 'px', 'important');
+      el.style.setProperty('left', '0', 'important');
+      el.style.setProperty('top', '0', 'important');
+      if (el.tagName === 'VIDEO') el.style.setProperty('object-fit', 'contain', 'important');
+    }
+  }
   function unpinPlayer() {
     if (!pin) return;
     try {
       if (pin.hold && pin.hold.parentNode) pin.hold.parentNode.removeChild(pin.hold);
       if (pin.saved === null) pin.box.removeAttribute('style'); else pin.box.setAttribute('style', pin.saved);
       if (pin.mp && pin.mp !== pin.box) { if (pin.mpSaved === null) pin.mp.removeAttribute('style'); else pin.mp.setAttribute('style', pin.mpSaved); }
+      for (var i = 0; i < pin.extras.length; i++) { var x = pin.extras[i]; if (x.saved === null) x.el.removeAttribute('style'); else x.el.setAttribute('style', x.saved); }
       if (pin.big) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
     } catch (e) {}
     pin = null;
@@ -153,7 +169,7 @@
       var tgt = Math.round(r.width * 9 / 16), big = tgt > r.height + 8, ph = big ? tgt : Math.round(r.height);
       var mp = document.getElementById('movie_player');
       hold.style.cssText = 'width:100%;height:' + ph + 'px;flex:none';
-      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: big };
+      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: big, extras: [], w: Math.round(r.width), ph: ph };
       box.parentNode.insertBefore(hold, box);
       if (big) {
         box.style.setProperty('height', ph + 'px', 'important');
@@ -167,6 +183,7 @@
       box.style.setProperty('background', '#000', 'important');
     }
     pin.box.style.setProperty('top', pinTop() + 'px', 'important');
+    fillVideo();
     // Safety: if the player collapsed or left the screen, undo everything and stop trying on this page.
     var b = pin.box.getBoundingClientRect();
     if (b.height < 100 || b.bottom < 0 || b.top > window.innerHeight) { unpinPlayer(); pinBroken = true; }
