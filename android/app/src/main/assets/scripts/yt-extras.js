@@ -128,6 +128,19 @@
   function pinTop() {
     return pin && pin.hold ? Math.max(0, Math.round(pin.hold.getBoundingClientRect().top)) : 0;
   }
+  // Full-width 16:9 player (like the YouTube app). Only once the video is really playing, so YouTube's start-up is never touched.
+  function growPlayer() {
+    if (!pin || pin.big) return;
+    var v = pin.box.querySelector('video');
+    if (!v || v.readyState < 3 || v.currentTime < 0.5) return;
+    var r = pin.box.getBoundingClientRect(), tgt = Math.round(r.width * 9 / 16);
+    if (tgt <= r.height + 8) return;
+    pin.big = true; pin.w = Math.round(r.width); pin.ph = tgt;
+    pin.hold.style.height = tgt + 'px';
+    pin.box.style.setProperty('height', tgt + 'px', 'important');
+    if (pin.mp) { pin.mp.style.setProperty('height', tgt + 'px', 'important'); pin.mp.style.setProperty('width', pin.w + 'px', 'important'); }
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
+  }
   // YouTube sizes the <video> itself, so while the player is enlarged the video layers must be forced to fill it.
   function fillVideo() {
     if (!pin || !pin.big) return;
@@ -165,17 +178,10 @@
       var r = box.getBoundingClientRect();
       if (r.height < 100 || r.width < 200) return;
       var hold = document.createElement('div');
-      // Full-width 16:9 player (like the YouTube app), only while the playlist is open.
-      var tgt = Math.round(r.width * 9 / 16), big = tgt > r.height + 8, ph = big ? tgt : Math.round(r.height);
       var mp = document.getElementById('movie_player');
-      hold.style.cssText = 'width:100%;height:' + ph + 'px;flex:none';
-      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: big, extras: [], w: Math.round(r.width), ph: ph };
+      hold.style.cssText = 'width:100%;height:' + Math.round(r.height) + 'px;flex:none';
+      pin = { box: box, hold: hold, saved: box.getAttribute('style'), mp: mp, mpSaved: mp ? mp.getAttribute('style') : null, big: false, extras: [], w: Math.round(r.width), ph: Math.round(r.height) };
       box.parentNode.insertBefore(hold, box);
-      if (big) {
-        box.style.setProperty('height', ph + 'px', 'important');
-        if (mp) { mp.style.setProperty('height', ph + 'px', 'important'); mp.style.setProperty('width', Math.round(r.width) + 'px', 'important'); }
-        setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 50);
-      }
       box.style.setProperty('position', 'fixed', 'important');
       box.style.setProperty('left', '0', 'important');
       box.style.setProperty('width', Math.round(r.width) + 'px', 'important');
@@ -183,6 +189,7 @@
       box.style.setProperty('background', '#000', 'important');
     }
     pin.box.style.setProperty('top', pinTop() + 'px', 'important');
+    growPlayer();
     fillVideo();
     // Safety: if the player collapsed or left the screen, undo everything and stop trying on this page.
     var b = pin.box.getBoundingClientRect();
