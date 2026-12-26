@@ -117,7 +117,9 @@ class Settings(context: Context) {
     fun isPaused(host: String?): Boolean = host != null && paused.any { host == it || host.endsWith(".$it") }
 
     fun setPaused(host: String, value: Boolean) {
-        paused = if (value) paused + host else paused - host
+        // Unpausing also drops a parent entry: "reddit.com" is what keeps "old.reddit.com" paused.
+        paused = if (value) paused + host.removePrefix("www.")
+        else paused.filterNot { host == it || host.endsWith(".$it") || host.removePrefix("www.") == it }.toSet()
         prefs.edit().putStringSet(KEY_PAUSED, paused.toSet()).apply()
     }
 

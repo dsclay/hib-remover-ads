@@ -1,20 +1,32 @@
 package com.dex.adfree
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -24,6 +36,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.ProfileStore
@@ -54,6 +68,30 @@ class MainActivity : ComponentActivity() {
     private var nextTabId = 0
     private lateinit var downloader: Downloader
     private lateinit var library: Library
+    private var mediaTabId = -1
+    private var lastCrashUrl = ""
+    private var lastCrashAt = 0L
+    private var modeListener: Any? = null // AudioManager.OnModeChangedListener (Android 12+)
+    private val homeHtml by lazy { assets.open("home/home.html").bufferedReader().use { it.readText() } }
+
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = fileCallback ?: return@registerForActivityResult
+        fileCallback = null
+        val data = result.data
+        val picked = data?.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.toTypedArray() }
+            ?: data?.data?.let { arrayOf(it) }
+        callback.onReceiveValue(if (result.resultCode == Activity.RESULT_OK) picked else null)
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = pauseAll()
+    }
+
+    /** Runs the notification's script in the tab that is (or was last) making sound. */
+    private val playbackBridge: (String, (String) -> Unit) -> Unit = { code, callback ->
+        runOnUiThread { runOnMediaTab(code, callback) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,17 +110,22 @@ class MainActivity : ComponentActivity() {
         documentStartScripts = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         privateSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         deleteLeftoverPrivateProfiles()
-        downloader = Downloader(this, state.settings)
+        downloader = Downloader.get(this, state.settings)
         library = Library(this)
-        PlaybackBridge.evaluate = { code, callback ->
-            runOnUiThread {
-                val tab = state.tabs.firstOrNull { Uri.parse(it.url).host?.contains("youtube.com") == true } ?: state.current
-                tab?.webView?.evaluateJavascript(code) { callback(it ?: "null") }
-            }
-        }
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED
+        PlaybackBridge.evaluate = playbackBridge
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+
+        // Headphones pulled out, or a call starting: pause, and don't let the background resume undo it.
+        ContextCompat.registerReceiver(
+            this, noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        if (Build.VERSION.SDK_INT >= 31) {
+            val listener = AudioManager.OnModeChangedListener { mode -> if (mode != AudioManager.MODE_NORMAL) pauseAll() }
+            audioManager().addOnModeChangedListener(mainExecutor, listener)
+            modeListener = listener
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -105,8 +148,11 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        val launchUrl = Urls.fromIntent(intent)
-        val restored = restoreTabs()
+        // A link that started the app is opened once, not again when Android brings the app back with the same intent.
+        val launchUrl = Urls.fromIntent(intent).takeIf {
+            savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        }
+        val restored = restoreTabs(showSaved = launchUrl == null)
         if (launchUrl != null) addTab(false, launchUrl) else if (!restored) addTab(false, Urls.HOME)
 
         setContent {
@@ -141,14 +187,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Urls.fromIntent(intent)?.let { addTab(false, it) }
+        Urls.fromIntent(intent)?.let {
+            // Show the new page, not whatever was on top.
+            exitFullscreen()
+            state.showSettings = false
+            state.showLibrary = false
+            state.showDownloads = false
+            addTab(false, it)
+        }
     }
 
     override fun onPause() {
         super.onPause()
         saveTabs()
         state.tabs.forEach { runCatching { it.webView.evaluateJavascript("window.__adfreeBg=true", null) } }
-        val music = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
+        val music = audioManager().isMusicActive
         if (music || Downloader.ACTIVE.get() > 0) startKeepAlive(music)
     }
 
@@ -186,9 +239,57 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        PlaybackBridge.evaluate = null
+        if (PlaybackBridge.evaluate === playbackBridge) { // a newer screen may already have taken over
+            PlaybackBridge.evaluate = null
+            PlaybackBridge.audible = false
+        }
+        runCatching { unregisterReceiver(noisyReceiver) }
+        if (Build.VERSION.SDK_INT >= 31) {
+            (modeListener as? AudioManager.OnModeChangedListener)?.let { audioManager().removeOnModeChangedListener(it) }
+        }
         state.tabs.toList().forEach { destroyTab(it) }
+        if (isFinishing) {
+            downloader.forgetPrivate()
+            // The pages are gone, so only running downloads still need the keep-alive.
+            if (Downloader.ACTIVE.get() == 0) stopService(Intent(this, PlaybackService::class.java))
+        }
         super.onDestroy()
+    }
+
+    // ---- Playback ----
+
+    private fun audioManager() = getSystemService(AUDIO_SERVICE) as AudioManager
+
+    private fun isYouTube(url: String) = Uri.parse(url).host?.contains("youtube.com") == true
+
+    private fun pauseAll() {
+        state.tabs.forEach { runCatching { it.webView.evaluateJavascript("window.__hhUserPause=true;$PAUSE_MEDIA", null) } }
+    }
+
+    private fun runOnMediaTab(code: String, callback: (String) -> Unit) {
+        // Only the open tab and YouTube tabs are left running (see select), so only they can be playing.
+        val tabs = state.tabs.filter { it.pendingUrl == null && (it.id == state.currentId || isYouTube(it.url)) }
+        if (tabs.isEmpty()) {
+            PlaybackBridge.audible = false
+            callback("null")
+            return
+        }
+        val scores = HashMap<Int, Int>()
+        tabs.forEach { tab ->
+            tab.webView.evaluateJavascript(PLAYING_JS) { raw ->
+                scores[tab.id] = raw?.toIntOrNull() ?: 0
+                if (scores.size < tabs.size) return@evaluateJavascript
+                PlaybackBridge.audible = scores.values.any { it > 0 }
+                val playing = tabs.firstOrNull { it.id == mediaTabId && scores[it.id] == 2 }
+                    ?: tabs.firstOrNull { scores[it.id] == 2 }
+                if (playing != null) mediaTabId = playing.id
+                val target = playing
+                    ?: tabs.firstOrNull { it.id == mediaTabId }
+                    ?: tabs.firstOrNull { isYouTube(it.url) }
+                    ?: tabs.first()
+                target.webView.evaluateJavascript(code) { callback(it ?: "null") }
+            }
+        }
     }
 
     // ---- Tabs ----
@@ -233,6 +334,10 @@ class MainActivity : ComponentActivity() {
         }
         state.currentId = tab.id
         tab.webView.onResume()
+        tab.pendingUrl?.let {
+            tab.pendingUrl = null
+            tab.webView.loadUrl(prepare(it))
+        }
     }
 
     private fun closeTab(tab: Tab) {
@@ -248,20 +353,43 @@ class MainActivity : ComponentActivity() {
         mainHandler.postDelayed({ destroyTab(tab) }, 400)
     }
 
-    /** Used when a tab's renderer process dies: same page in a fresh WebView. */
+    /** Used when a tab's renderer process dies: same page in a fresh WebView, loaded when the tab is (or is next) shown. */
     private fun replaceTab(tab: Tab) {
+        if (tab !in state.tabs) return
         val wasCurrent = state.currentId == tab.id
+        var url = tab.pendingUrl ?: tab.url.ifBlank { Urls.HOME }
+        if (wasCurrent) {
+            exitFullscreen()
+            // A page that brings the renderer down again straight away would loop forever, so go home instead.
+            val now = SystemClock.elapsedRealtime()
+            if (url == lastCrashUrl && now - lastCrashAt < 30_000) url = Urls.HOME
+            lastCrashUrl = url
+            lastCrashAt = now
+        }
         val fresh = createTab(tab.isPrivate)
+        fresh.desktop = tab.desktop
+        if (fresh.desktop) applyDesktop(fresh.webView, true)
+        fresh.title = tab.title
+        fresh.url = url
+        fresh.pendingUrl = url
         state.tabs.add(state.tabs.indexOf(tab) + 1, fresh)
         if (wasCurrent) select(fresh)
-        fresh.webView.loadUrl(tab.url.ifBlank { Urls.HOME })
         closeTab(tab)
     }
 
     private fun destroyTab(tab: Tab) {
         (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
         tab.webView.destroy()
-        tab.profile?.let { name -> runCatching { ProfileStore.getInstance().deleteProfile(name) } }
+        tab.profile?.let { name ->
+            // A profile that has been used can't be deleted until the app restarts, so empty it now.
+            runCatching {
+                ProfileStore.getInstance().getProfile(name)?.let {
+                    it.cookieManager.removeAllCookies(null)
+                    it.webStorage.deleteAllData()
+                }
+            }
+            runCatching { ProfileStore.getInstance().deleteProfile(name) }
+        }
     }
 
     /** Private profiles left behind by a crash or kill are wiped at startup. */
@@ -323,6 +451,7 @@ class MainActivity : ComponentActivity() {
         // Same injection points as the extension: cosmetic CSS everywhere, YouTube scripts on YouTube,
         // all before the page's own scripts run.
         if (documentStartScripts) {
+            WebViewCompat.addDocumentStartJavaScript(wv, TRACK_MEDIA_JS, setOf("*"))
             if (state.settings.hideAdBoxes) WebViewCompat.addDocumentStartJavaScript(wv, scripts.cosmetic, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(wv, scripts.desktop, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(wv, REDDIT_CSS_JS, REDDIT_ORIGINS)
@@ -341,6 +470,7 @@ class MainActivity : ComponentActivity() {
         wv.webViewClient = AdFreeWebViewClient(
             blocker = blocker,
             assetLoader = assetLoader,
+            homePage = { homePage() },
             blockingEnabled = { host -> state.settings.blockAds && !state.settings.isPaused(host) },
             httpsOnly = { state.settings.httpsOnly },
             blockFonts = { state.settings.blockFonts },
@@ -368,7 +498,13 @@ class MainActivity : ComponentActivity() {
                 if (!documentStartScripts) injectFallback(view, url)
                 sync(tab, url)
             },
-            onNavigated = { _, url -> sync(tab, url) },
+            onNavigated = { view, url ->
+                sync(tab, url)
+                // The hiding style is added before the site's address is known, so take it out where blocking is off.
+                if (!state.settings.blockAds || state.settings.isPaused(Uri.parse(url).host)) {
+                    view.evaluateJavascript(UNHIDE_JS, null)
+                }
+            },
             onRenderGone = { replaceTab(tab) },
         )
 
@@ -390,9 +526,48 @@ class MainActivity : ComponentActivity() {
                 exitFullscreen()
             }
 
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                if (filePathCallback == null) return false
+                pickFiles(filePathCallback, fileChooserParams)
+                return true
+            }
+
             // Some devices crash when the page asks for a video poster and gets null.
             override fun getDefaultVideoPoster(): Bitmap? =
                 Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    /** The built-in home page, with its search box pointed at the chosen engine. Runs on a WebView worker thread. */
+    private fun homePage() =
+        WebResourceResponse("text/html", "utf-8", Urls.homeSearch(homeHtml, state.settings.searchEngine).byteInputStream())
+
+    /** File upload buttons on web pages: the system file picker. */
+    private fun pickFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?) {
+        fileCallback?.onReceiveValue(null) // only one picker at a time
+        fileCallback = callback
+        // The page lists what it accepts as MIME types or ".ext"; anything unrecognised means any file.
+        val types = params?.acceptTypes.orEmpty()
+            .flatMap { it.split(',') }
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .map {
+                if (it.startsWith(".")) MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.drop(1))
+                else it.takeIf { type -> '/' in type }
+            }
+        val pick = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(types.singleOrNull() ?: "*/*")
+        if (types.size > 1 && types.all { it != null }) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.filterNotNull().toTypedArray())
+        if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        runCatching { filePicker.launch(pick) }.onFailure {
+            fileCallback = null
+            callback.onReceiveValue(null)
+            Toast.makeText(this, "No app can pick a file", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -444,27 +619,36 @@ class MainActivity : ComponentActivity() {
     // ---- Keep open tabs between launches (private tabs are never saved) ----
 
     private fun saveTabs() {
-        val urls = org.json.JSONArray()
+        val urls = JSONArray()
+        val titles = JSONArray()
         var current = 0
         state.tabs.filter { !it.isPrivate && it.url.isNotBlank() }.forEachIndexed { i, t ->
             urls.put(t.url)
+            titles.put(t.title)
             if (t.id == state.currentId) current = i
         }
-        getSharedPreferences("session", MODE_PRIVATE).edit().putString("tabs", urls.toString()).putInt("current", current).apply()
+        getSharedPreferences("session", MODE_PRIVATE).edit()
+            .putString("tabs", urls.toString()).putString("titles", titles.toString()).putInt("current", current).apply()
     }
 
-    private fun restoreTabs(): Boolean {
+    /** Tabs come back unloaded and load when first shown, so they don't all start (and play) at once. */
+    private fun restoreTabs(showSaved: Boolean): Boolean {
         val p = getSharedPreferences("session", MODE_PRIVATE)
-        val arr = runCatching { org.json.JSONArray(p.getString("tabs", "[]")) }.getOrNull() ?: return false
-        if (arr.length() == 0) return false
+        val urls = runCatching { JSONArray(p.getString("tabs", "[]")) }.getOrNull() ?: return false
+        val titles = runCatching { JSONArray(p.getString("titles", "[]")) }.getOrNull()
         val current = p.getInt("current", 0)
         var selected: Tab? = null
-        for (i in 0 until minOf(arr.length(), MAX_RESTORED)) {
-            val t = addTab(false, arr.getString(i))
-            if (i == current) selected = t
+        for (i in 0 until minOf(urls.length(), MAX_RESTORED)) {
+            val tab = createTab(false)
+            tab.url = urls.optString(i)
+            tab.pendingUrl = tab.url
+            titles?.optString(i)?.takeIf { it.isNotBlank() }?.let { tab.title = it }
+            state.tabs.add(tab)
+            if (i == current) selected = tab
         }
-        selected?.let { select(it) }
-        return state.tabs.isNotEmpty()
+        if (state.tabs.isEmpty()) return false
+        if (showSaved) select(selected ?: state.tabs.last())
+        return true
     }
 
     private fun clearData() {
@@ -561,6 +745,14 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Can't download this file", Toast.LENGTH_LONG).show()
             return
         }
+        // Android 8 and 9 need permission before anything can be saved to Downloads.
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
+            Toast.makeText(this, "Allow storage, then download again", Toast.LENGTH_LONG).show()
+            return
+        }
         val headers = HashMap<String, String>()
         headers["User-Agent"] = d.userAgent
         cookieManagerFor(d.tab).getCookie(d.url)?.let { headers["Cookie"] = it }
@@ -618,7 +810,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        const val MAX_RESTORED = 10
+        const val MAX_RESTORED = 30
         // Reddit skips the big rule set (it breaks the site), so its promoted posts are hidden by style instead.
         val REDDIT_ORIGINS = setOf("https://reddit.com", "https://*.reddit.com")
         const val REDDIT_CSS_JS =
@@ -626,7 +818,21 @@ class MainActivity : ComponentActivity() {
                 "s.textContent='shreddit-ad-post,shreddit-comments-page-ad,shreddit-sidebar-ad,a[href=\"#main-content\"]{display:none!important}html,body{overflow-y:auto!important;position:static!important}';" +
                 "(document.head||document.documentElement).appendChild(s)})()"
         const val PAUSE_MEDIA =
-            "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause()}catch(e){}})"
+            "[].slice.call(document.querySelectorAll('video,audio')).concat(window.__hhPlayed||[])" +
+                ".forEach(function(m){try{m.pause()}catch(e){}})"
+        // Keeps the last few players a page started, so ones that querySelectorAll can't see (new Audio(), players inside a
+        // site's own components) can still be found and paused.
+        const val TRACK_MEDIA_JS =
+            "(function(){var p=HTMLMediaElement.prototype;p.play=new Proxy(p.play,{apply:function(t,el,args){" +
+                "var a=window.__hhPlayed||(window.__hhPlayed=[]),i=a.indexOf(el);if(i>=0)a.splice(i,1);a.push(el);" +
+                "if(a.length>6)a.shift();return Reflect.apply(t,el,args)}})})()"
+        // 2 = playing with sound, 1 = has an embedded player (another site's frame, can't look inside), 0 = nothing.
+        const val PLAYING_JS =
+            "(function(){var l=[].slice.call(document.querySelectorAll('video,audio')).concat(window.__hhPlayed||[]);" +
+                "if(l.some(function(m){return !m.paused&&!m.ended&&!m.muted}))return 2;" +
+                "return [].some.call(document.querySelectorAll('iframe'),function(f){return f.offsetWidth>200&&f.offsetHeight>100&&" +
+                "(f.hasAttribute('allowfullscreen')||/autoplay|fullscreen/.test(f.getAttribute('allow')||''))})?1:0})()"
+        const val UNHIDE_JS = "(function(){var s=document.getElementById('hh-cosmetic');if(s)s.remove()})()"
         val YOUTUBE_ORIGINS = setOf(
             "https://youtube.com",
             "https://*.youtube.com",

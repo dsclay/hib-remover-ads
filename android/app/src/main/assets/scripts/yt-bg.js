@@ -81,7 +81,7 @@
 
     setTimeout(function () {
       v.__resumePending = false;
-      if (!window.__adfreeBg || !v.isConnected) return;
+      if (!window.__adfreeBg || window.__hhUserPause || !v.isConnected) return; // may have been paused during the delay
       if (!v.paused || isNearEnd(v)) return;
       var p = v.play();
       if (p && typeof p.catch === 'function') {

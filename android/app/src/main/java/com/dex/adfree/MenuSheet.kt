@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -118,7 +120,8 @@ fun MenuSheet(
                 onClick = {},
             ),
         ) {
-            Column(Modifier.padding(16.dp)) {
+            // Scrolls when the screen is too short for the whole menu (landscape).
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // Top pills: blocked counter and private tab
                 Row(
                     Modifier.fillMaxWidth(),

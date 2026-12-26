@@ -21,6 +21,9 @@ class Tab(
     var canGoForward by mutableStateOf(false)
     var desktop by mutableStateOf(false)
 
+    /** A restored tab's address, loaded the first time the tab is shown. */
+    var pendingUrl: String? = null
+
     /** Media URLs seen loading in this tab (filled from WebView worker threads). */
     val media = java.util.concurrent.CopyOnWriteArrayList<String>()
 

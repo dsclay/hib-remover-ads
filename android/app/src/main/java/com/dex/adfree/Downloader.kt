@@ -22,7 +22,9 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -53,7 +55,7 @@ class DownloadItem(val id: Int, val name: String, val url: String) {
  * In-app downloader. With "boost" on, a file is fetched in several parallel ranges (when the server
  * supports them), which is often much faster than a single connection. Downloads run while the app is alive.
  */
-class Downloader(context: Context, private val settings: Settings) {
+class Downloader private constructor(context: Context, @Volatile private var settings: Settings) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("downloads", Context.MODE_PRIVATE)
     private val pool = Executors.newCachedThreadPool()
@@ -134,6 +136,11 @@ class Downloader(context: Context, private val settings: Settings) {
         }
     }
 
+    /** Drops finished private-tab downloads from the list (the files stay). */
+    fun forgetPrivate() {
+        items.removeAll { !it.persist && it.status != DlStatus.RUNNING }
+    }
+
     private fun save() {
         val arr = JSONArray()
         for (it in items) {
@@ -153,6 +160,7 @@ class Downloader(context: Context, private val settings: Settings) {
         var last = 0L
         val ticker = object : Runnable {
             override fun run() {
+                if (item.status != DlStatus.RUNNING) return
                 val now = counter.get()
                 item.speed = (now - last) * 2
                 last = now
@@ -203,7 +211,7 @@ class Downloader(context: Context, private val settings: Settings) {
             item.uri = publish(item, tmp)
             item.finishedAt = System.currentTimeMillis()
             item.status = DlStatus.DONE
-            save()
+            main.post { save() } // after the post that added the item, and on the thread that edits the list
         } catch (e: Exception) {
             item.abort = true
             if (item.userCancelled) {
@@ -239,26 +247,29 @@ class Downloader(context: Context, private val settings: Settings) {
         val seg = total / n
         item.segSizes = LongArray(n) { i -> if (i == n - 1) total - i * seg else seg }
         item.segProgress = java.util.concurrent.atomic.AtomicLongArray(n)
-        val futures = (0 until n).map { i ->
+        val parts = ExecutorCompletionService<Unit>(pool)
+        for (i in 0 until n) {
             val s = i * seg
             val e = if (i == n - 1) total - 1 else s + seg - 1
-            pool.submit { segment(item, url, headers, tmp, s, e, counter, i) }
+            parts.submit(Callable<Unit> { segment(item, url, headers, tmp, s, e, counter, i) })
         }
         try {
-            futures.forEach { it.get() }
+            repeat(n) { parts.take().get() } // in finishing order, so the first real error is the one reported
         } catch (ex: ExecutionException) {
-            item.abort = true
+            item.abort = true // stops the other parts
             throw (ex.cause as? Exception) ?: ex
         }
     }
 
     private fun segment(item: DownloadItem, url: String, headers: Map<String, String>, tmp: File, start: Long, end: Long, counter: AtomicLong, idx: Int) {
         var pos = start
-        var tries = 0
+        var failures = 0
         RandomAccessFile(tmp, "rw").use { raf ->
             while (pos <= end) {
                 waitWhilePaused(item)
                 if (item.abort) throw IOException("cancelled")
+                val before = pos
+                var error: IOException? = null
                 try {
                     val c = connect(url, headers, "bytes=$pos-$end")
                     if (c.responseCode != 206) throw IOException("Server said ${c.responseCode}")
@@ -278,7 +289,15 @@ class Downloader(context: Context, private val settings: Settings) {
                         }
                     }
                 } catch (e: IOException) {
-                    if (item.abort || ++tries > 3) throw e
+                    if (item.abort) throw e
+                    error = e
+                }
+                // Give up after 4 tries in a row that fetch nothing. Any progress starts the count again.
+                if (pos > before) {
+                    failures = 0
+                } else if (!item.pauseFlag && !item.abort) {
+                    if (++failures > 3) throw error ?: IOException("No data from server")
+                    Thread.sleep(failures * 2000L) // long enough to ride out a network switch
                 }
             }
         }
@@ -320,7 +339,12 @@ class Downloader(context: Context, private val settings: Settings) {
             }
             val resolver = app.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Can't save file")
-            resolver.openOutputStream(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            try {
+                resolver.openOutputStream(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) } // don't leave a half-written file behind
+                throw e
+            }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -331,7 +355,12 @@ class Downloader(context: Context, private val settings: Settings) {
         var target = File(dir, item.name)
         var n = 1
         while (target.exists()) target = File(dir, "${item.name.substringBeforeLast('.')} ($n).${item.name.substringAfterLast('.', "bin")}".also { n++ })
-        tmp.copyTo(target)
+        try {
+            tmp.copyTo(target)
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
         return Uri.fromFile(target).toString()
     }
 
@@ -339,6 +368,12 @@ class Downloader(context: Context, private val settings: Settings) {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
     companion object {
+        private var instance: Downloader? = null
+
+        /** One per app process: running downloads have to survive the screen being closed and reopened. */
+        fun get(context: Context, settings: Settings): Downloader =
+            instance?.also { it.settings = settings } ?: Downloader(context, settings).also { instance = it }
+
         /** Number of downloads currently running (read by the keep-alive service). */
         val ACTIVE = AtomicInteger()
         private const val KEY = "history"

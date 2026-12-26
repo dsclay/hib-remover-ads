@@ -19,6 +19,7 @@ import java.io.ByteArrayInputStream
 class AdFreeWebViewClient(
     private val blocker: AdBlocker,
     private val assetLoader: WebViewAssetLoader,
+    private val homePage: () -> WebResourceResponse,
     private val blockingEnabled: (String?) -> Boolean,
     private val httpsOnly: () -> Boolean,
     private val blockFonts: () -> Boolean,
@@ -38,6 +39,7 @@ class AdFreeWebViewClient(
     // Runs on a WebView worker thread for every request.
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         if (request == null) return null
+        if (request.url.toString() == Urls.HOME) return homePage()
         assetLoader.shouldInterceptRequest(request.url)?.let { return it } // built-in home page
         if (request.isForMainFrame) return null
         if (blockingEnabled(pageHost) && blocker.shouldBlock(request.url, pageHost)) {

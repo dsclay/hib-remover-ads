@@ -28,13 +28,21 @@ object Urls {
         }
     }
 
+    /** Points the home page's search box at the chosen engine (all of them take "q"). */
+    fun homeSearch(html: String, engine: String): String {
+        val action = (ENGINES.firstOrNull { it.first == engine } ?: ENGINES[0]).second.substringBefore('?')
+        return html.replace("action=\"https://duckduckgo.com/\"", "action=\"$action\"")
+            .replace("form-action https://duckduckgo.com", "form-action https:")
+    }
+
     fun firstUrl(text: String?): String? = text?.let { URL_IN_TEXT.find(it)?.value }
 
     /** URL carried by a "view link" or "share text" intent, if any. */
     fun fromIntent(intent: Intent?): String? {
         val i = intent ?: return null
         return when (i.action) {
-            Intent.ACTION_VIEW -> i.dataString
+            // Web addresses only: another app must not be able to feed us file:, data: or javascript: URLs.
+            Intent.ACTION_VIEW -> i.dataString?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
             Intent.ACTION_SEND -> firstUrl(i.getStringExtra(Intent.EXTRA_TEXT))
             else -> null
         }

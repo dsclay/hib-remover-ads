@@ -86,13 +86,17 @@
         var t = (el.textContent || '').trim().toLowerCase();
         if (t.length > 3 && t.length < 30 && t.indexOf('summar') === 0) {
           el.__hhSum = true;
-          var box = el;
+          // Also hide the floating wrapper around it, but only a small one, never a big piece of the page.
+          var box = el, wrap = null;
           for (var n = 0; n < 4 && box.parentElement; n++) {
-            var p = box.parentElement, pos = getComputedStyle(p).position;
-            box = p;
-            if (pos === 'fixed' || pos === 'sticky' || pos === 'absolute') break;
+            box = box.parentElement;
+            var pos = getComputedStyle(box).position;
+            if (pos === 'fixed' || pos === 'sticky' || pos === 'absolute') {
+              if (box.getBoundingClientRect().height < window.innerHeight * 0.25) wrap = box;
+              break;
+            }
           }
-          (getComputedStyle(box).position === 'static' ? el : box).style.setProperty('display', 'none', 'important');
+          (wrap || el).style.setProperty('display', 'none', 'important');
         }
       }
     } catch (e) {}

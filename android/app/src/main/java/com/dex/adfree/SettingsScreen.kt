@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -19,6 +20,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +35,7 @@ fun SettingsScreen(
     onClearData: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var confirmClear by remember { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = GlassScrim) {
         Column(
             Modifier
@@ -52,7 +58,7 @@ fun SettingsScreen(
 
             SwitchRow(
                 title = "Boost downloads",
-                subtitle = "Fetch big files with up to 6 parallel connections",
+                subtitle = "Fetch big files with up to ${settings.connections} parallel connections",
                 checked = settings.boostDownloads,
                 onChange = settings::updateBoostDownloads,
             )
@@ -105,6 +111,11 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)) {
                     Text("YouTube max quality", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Applies to new tabs.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                         listOf("Auto", "144p", "240p", "360p", "480p").forEach { name ->
                             Text(
@@ -160,10 +171,24 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         )
                     }
-                    TextButton(onClick = onClearData) { Text("Clear", color = Amber) }
+                    TextButton(onClick = { confirmClear = true }) { Text("Clear", color = Amber) }
                 }
             }
         }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = GlassDialog,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Clear browsing data?") },
+            text = { Text("You will be signed out of websites and your history will be removed. Bookmarks are kept.") },
+            confirmButton = {
+                TextButton(onClick = { onClearData(); confirmClear = false }) { Text("Clear", color = Amber) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel", color = Amber) } },
+        )
     }
 }
 

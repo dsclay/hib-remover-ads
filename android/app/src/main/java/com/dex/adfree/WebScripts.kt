@@ -57,6 +57,7 @@ class WebScripts(context: Context) {
           function add() {
             var s = document.createElement('style');
             s.textContent = css;
+            s.id = 'hh-cosmetic'; // removed again when blocking is off for the site
             (document.head || document.documentElement).appendChild(s);
           }
           if (document.documentElement) { add(); return; }
