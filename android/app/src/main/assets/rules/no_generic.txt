@@ -32,7 +32,6 @@ aga-clinic-experience.jp
 aggeliestanea.gr
 aii.sh
 airplaydirect.com
-allkaicerteam.com
 alltransistors.com
 alluc.org
 amazon.ae
@@ -185,6 +184,7 @@ consumerist.com
 contacts.google.com
 controlc.com
 convallariaslibrary.com
+convertcase.net
 copart.com
 corneey.com
 corsaires-paris.com
@@ -244,6 +244,7 @@ dogdrip.net
 dogefaucet.com
 dogva.com
 doodle.com
+doumori.com
 downloader.la
 dpp.org.tw
 dr.dk
@@ -260,7 +261,6 @@ e-dnevnik.skole.hr
 e-jpccs.jp
 e-komplet.dk
 earther.com
-easyreaders.site
 ebaumsworld.com
 ebookdz.com
 edmontonsun.com
@@ -294,6 +294,7 @@ ewrc-models.com
 ewrc-results.com
 ewybory.eu
 exe.app
+extractpics.com
 extremereportbot.com
 facebook.com
 farmeramania.de
@@ -320,6 +321,7 @@ fishonfirst.com
 flat-ads.com
 flightaware.com
 flightview.com
+focus-news.net
 fontspace.com
 forbes.com
 forbes.it
@@ -332,7 +334,6 @@ freecourseweb.com
 freeopenvpn.org
 freevoipdeal.com
 frkn64modding.com
-fruitlab.com
 fuse-box.info
 g-status.com
 gagetmatome.com
@@ -509,6 +510,7 @@ kpanews.co.kr
 ksat.com
 kultivi.com
 kupujemprodajem.com
+kwik.cx
 kzstock.blogspot.com
 labartt.com
 lagruyere.ch
@@ -556,6 +558,8 @@ mail.google.com
 mail.yahoo.com
 maps.walkingclub.org.uk
 marginalreport.net
+mario2-3ds.net
+mario3d-wiiu.net
 marketwatch.com
 mars.video
 mastersclub.jp
@@ -652,7 +656,6 @@ oisd.nl
 olhardigital.com.br
 olliemagic.com
 omekon.blogspot.com
-onbatch.my.id
 onedrive.live.com
 onemanhua.com
 onle.co
@@ -686,6 +689,7 @@ play.google.com
 playcode.io
 player.tubia.com
 plaza.rakuten.co.jp
+plicy.net
 poedb.tw
 pogo.com
 ponselharian.com
@@ -716,7 +720,6 @@ ranking.sanrio.co.jp
 ransquawk.com
 rawstory.com
 reactgo.com
-readcomicsonline.ru
 realmofdarkness.net
 receiveasms.com
 receivetxt.com
@@ -741,7 +744,6 @@ rpgbot.net
 rspro.xyz
 rte.ie
 rupors.com
-ryuukoi.web.id
 s.tabelog.com
 s0ft4pc.com
 saarbruecker-zeitung.de
@@ -753,8 +755,6 @@ safelink-jozz.blogspot.com
 saltspringexchange.com
 sankakucomplex.com
 sankei.com
-saveinsta.cam
-savetolink.com
 sc2casts.com
 scaleya.com
 schemeflood.com
@@ -763,18 +763,15 @@ sciencechannel.com
 screenrant.com
 sdf-event.sakura.ne.jp
 search.conduit.com
-search.crowdsearch.net
 seekingalpha.com
 seireshd.com
 senpa.io
 seura.fi
-sexgr.net
 seznam.cz
 sfirmware.com
 sh.st
 shana.pe.kr
 shanjinji.com
-shirainime.com
 shiropro-re.net
 shootingillustrated.com
 shop.asobistore.jp
@@ -818,14 +815,12 @@ staircase.pl
 starachowice.eu
 starbike.com
 starbuy.sk.data10.websupport.sk
-startimez.com
 startpage.com
 startseite.to
 stereophile.com
 stjornartidindi.is
 stltoday.com
 stove-chijo.com
-stream4free.live
 studentski-servis.com
 studio55.fi
 stuff.tv
@@ -916,16 +911,16 @@ tvserial.it
 tvtoday.de
 twinsdaily.com
 twitch.tv
+twitter-kentei-2026.pages.dev
 typinggames.zone
 ucoz.com
 uflash.tv
 ufoevidence.org
 uii.io
+ullu-egg.com
 ultrahorny.com
 unfriend-app.com
 united.no
-unlockapk.com
-up-load.io
 uppit.com
 uragongaming.blogspot.com
 usmagazine.com
@@ -963,7 +958,6 @@ weather.us
 weatherwx.com
 web.basemark.com
 web.telegram.org
-webbtelescope.org
 webex.com
 webike-china.cn
 webike.*
@@ -1003,7 +997,6 @@ webike.pk
 webike.pt
 webike.sg
 webike.tw
-websaver.ca
 webserver.one
 webtvhd.com
 weddingbee.com
@@ -1019,7 +1012,6 @@ wikidata.org
 wikinews.org
 wikipedia.org
 wikiquote.org
-wikitrik.com
 wikiversity.org
 wiktionary.org
 willyoupressthebutton.com
@@ -1032,6 +1024,7 @@ wordparts.ru
 worldaide.fr
 worldfreeware.com
 worldsurfleague.com
+wowcalc.net
 wsj.com
 wsls.com
 wupfile.com
